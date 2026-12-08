@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useRef,useState,type ReactNode} from 'react';
-import { Sprout, Shapes, MousePointer2, GitBranch, Plus, Play, RotateCcw, Check, ChevronDown, ChevronRight, X, Send, Lightbulb, SlidersHorizontal, Download, Upload, History, BookOpen, Code2, Pencil, Maximize2, FlaskConical, CarFront, Sparkles, Flag, ArrowDown, Link2, Eye, Trophy, Square, HelpCircle, CheckCheck, PanelLeftClose, Clock, CircleHelp } from 'lucide-react';
+import { Sprout, Shapes, MousePointer2, GitBranch, Plus, Play, RotateCcw, Check, ChevronDown, ChevronRight, X, Lightbulb, SlidersHorizontal, Download, Upload, History, BookOpen, Code2, Pencil, Maximize2, FlaskConical, CarFront, Sparkles, Flag, ArrowDown, Link2, Eye, Trophy, Square, HelpCircle, CheckCheck, PanelLeftClose, Clock, CircleHelp } from 'lucide-react';
 import {CARDS,EXAMPLE,initialSpec,emptySpec,parseRequest,missing,describe,resetCard,validateSpec,changedDesignCards,type Spec,type CardKey,type PlayState} from '../lib/game';
 import Game from './game-player';
 import {referenceSpec,learnerSpec,STAGES} from '../lib/stages';
@@ -9,6 +9,7 @@ import {CARD_ORDER,cardMeta,discoverCards,discoveredFor,cardIsConfigured} from '
 import {normalizeLearning,remainingHints,expressedCards,requestExplanation,nextHint,type Learning} from '../lib/learning';
 import CardFields from './card-fields';
 import PersonalKey from './personal-key';
+import IdeaComposer from './idea-composer';
 import { VAULT_STORAGE } from '../lib/key-vault';
 
 type Message={role:'student'|'guide';text:string};
@@ -47,6 +48,17 @@ export default function Studio(){
    window.addEventListener('storage', sync);
    return () => { window.removeEventListener('pagehide', lock); window.removeEventListener('storage', sync); };
  }, []);
+ async function transcribeVoice(audio: Blob, signal: AbortSignal) {
+   const key = personalKey.current;
+   if (!key) throw Error('연결 설정에서 내 API 키의 잠금을 풀어 주세요.');
+   const response = await fetch('/api/transcribe', {
+     method: 'POST', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal,
+     headers: { Authorization: 'Bearer ' + key, 'Content-Type': audio.type }, body: audio,
+   });
+   const result = await response.json() as { text?: string; error?: string };
+   if (!response.ok || !result.text) throw Error(result.error || '음성을 글로 옮기지 못했어요.');
+   return result.text;
+ }
  function requestGPT(body: unknown) {
    const key = personalKey.current;
    if (!key) throw Error('연결 설정에서 내 API 키의 잠금을 풀어 주세요.');
@@ -110,7 +122,11 @@ export default function Studio(){
  <aside className={`idea-panel panel ${mobileTab==='idea'?'mobile-visible':''}`}>
  <div className="panel-heading"><h2><Lightbulb size={18}/> 만들고 싶은 게임</h2><button className="icon-button" aria-label="아이디어 영역 안내" onClick={()=>setModal('help')}><HelpCircle size={16}/></button></div>
  <div className="left-tabs"><button className={leftTab==='idea'?'selected':''} onClick={()=>setLeftTab('idea')}>아이디어 대화</button><button className={leftTab==='notes'?'selected':''} onClick={openNotes}>탐구 노트 <span>{session.notes.length}</span></button></div>
- {leftTab==='idea'?<><div className="chat-stream" ref={chatRef}><div className="welcome"><span className="guide-avatar"><Sprout size={19}/></span><div><b>함께 생각하는 DECO</b><p>완벽하지 않아도 괜찮아.<br/>만들고, 발견하고, 고쳐보자!</p></div></div><div className="chat-date">오늘의 첫 실험</div>{!session.messages.length&&<p className="empty-guidance">{spec.level===3?'원본 없이 자유롭게 만들어 보세요. 원하는 게임의 대상·행동·규칙을 말하면 코드를 작성해요.':'먼저 오른쪽 원본 게임을 플레이해 보세요. 기능을 질문하거나 요청하면 관련 설계 카드가 나타나요.'}</p>}{session.messages.map((m,i)=><div key={i} className={`message ${m.role}`}><div className="message-author">{m.role==='student'?<><span className="small-avatar">나</span>내 아이디어</>:<><span className="small-avatar guide"><Sprout size={13}/></span>DECO</>}</div><div className="bubble">{m.text}</div></div>)}{busy&&<p className="thinking">DECO가 생각하는 중<span>···</span></p>}<button className="hint-button" disabled={busy||!executed||remaining===0} onClick={addHint}><Lightbulb size={15}/> 관찰 대화 도움 받기 ({remaining}회 남음)</button></div><div className="composer-area"><div className="mode-line"><span><span className="mode-dot"/>{spec.level===3?'DECO 자유 코딩 · API':mode==='demo'?'규칙 기반 체험 모드':'DECO한테 요청하기'}</span><button onClick={()=>setModal('connection')}>연결 설정</button></div><div className="conversation-switch"><button className={!scaffolding?'selected':''} onClick={()=>setScaffolding(false)}>게임 만들기 · 수정</button><button className={scaffolding?'selected':''} onClick={()=>{setScaffolding(true);}}>도움 질문에 답하기</button></div><div className="composer"><textarea aria-label="게임 요구사항 입력" value={prompt} onChange={e=>setPrompt(e.target.value)} maxLength={2000} placeholder={scaffolding?"DECO의 질문에 내 생각을 답해보세요.":"어떤 자동차 게임을 만들고 싶나요?"} onKeyDown={e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();submit();}}}/><div><span>{scaffolding?"생각을 나누는 대화예요 · 게임 수정은 왼쪽 탭에서":"작은 생각부터 적어보세요"}</span><button className="send" aria-label="요구사항 보내기" disabled={!prompt.trim()||busy} onClick={submit}><Send size={17}/></button></div></div><p className="composer-note">저는 당신이 요청하는 대로만 만들어줄거니깐, 자세하고 알아듣기 쉽게 요청해주세요.</p></div></>:<div className="notes-panel"><div className="note-intro"><BookOpen size={24}/><h3>발견이 배움이 되는 곳</h3><p>실행 결과와 내 생각을 함께 남겨요.</p></div><NoteForm applyPlan={()=>{setPrompt(plan);setScaffolding(false);setLeftTab('idea');}} observation={observation} cause={cause} plan={plan} setObservation={setObservation} setCause={setCause} setPlan={setPlan} saveNote={saveNote}/>{[...session.notes].reverse().map(n=><article className="saved-note" key={n.id}><small>{fmt(n.time)} · 나의 발견</small><p>{n.observation}</p>{n.cause&&<p><b>원인 생각</b> {n.cause}</p>}{n.plan&&<p><b>수정 계획</b> {n.plan}</p>}</article>)}</div>}
+ {leftTab==='idea'?<><div className="chat-stream" ref={chatRef}><div className="welcome"><span className="guide-avatar"><Sprout size={19}/></span><div><b>함께 생각하는 DECO</b><p>완벽하지 않아도 괜찮아.<br/>만들고, 발견하고, 고쳐보자!</p></div></div><div className="chat-date">오늘의 첫 실험</div>{!session.messages.length&&<p className="empty-guidance">{spec.level===3?'원본 없이 자유롭게 만들어 보세요. 원하는 게임의 대상·행동·규칙을 말하면 코드를 작성해요.':'먼저 오른쪽 원본 게임을 플레이해 보세요. 기능을 질문하거나 요청하면 관련 설계 카드가 나타나요.'}</p>}{session.messages.map((m,i)=><div key={i} className={`message ${m.role}`}><div className="message-author">{m.role==='student'?<><span className="small-avatar">나</span>내 아이디어</>:<><span className="small-avatar guide"><Sprout size={13}/></span>DECO</>}</div><div className="bubble">{m.text}</div></div>)}{busy&&<p className="thinking">DECO가 생각하는 중<span>···</span></p>}<button className="hint-button" disabled={busy||!executed||remaining===0} onClick={addHint}><Lightbulb size={15}/> 관찰 대화 도움 받기 ({remaining}회 남음)</button></div><div className="composer-area"><div className="mode-line"><span><span className="mode-dot"/>{spec.level===3?'DECO 자유 코딩 · API':mode==='demo'?'규칙 기반 체험 모드':'DECO한테 요청하기'}</span><button onClick={()=>setModal('connection')}>연결 설정</button></div><div className="conversation-switch"><button className={!scaffolding?'selected':''} onClick={()=>setScaffolding(false)}>게임 만들기 · 수정</button><button className={scaffolding?'selected':''} onClick={()=>{setScaffolding(true);}}>도움 질문에 답하기</button></div>
+ <IdeaComposer key={[spec.level,scaffolding,mobileTab].join('/')}
+   prompt={prompt} setPrompt={setPrompt} busy={busy||Boolean(modal)} scaffolding={scaffolding} unlocked={connected}
+   connect={()=>setModal('connection')} submit={submit} transcribe={transcribeVoice}/>
+ <p className="composer-note">저는 당신이 요청하는 대로만 만들어줄거니깐, 자세하고 알아듣기 쉽게 요청해주세요.</p></div></>:<div className="notes-panel"><div className="note-intro"><BookOpen size={24}/><h3>발견이 배움이 되는 곳</h3><p>실행 결과와 내 생각을 함께 남겨요.</p></div><NoteForm applyPlan={()=>{setPrompt(plan);setScaffolding(false);setLeftTab('idea');}} observation={observation} cause={cause} plan={plan} setObservation={setObservation} setCause={setCause} setPlan={setPlan} saveNote={saveNote}/>{[...session.notes].reverse().map(n=><article className="saved-note" key={n.id}><small>{fmt(n.time)} · 나의 발견</small><p>{n.observation}</p>{n.cause&&<p><b>원인 생각</b> {n.cause}</p>}{n.plan&&<p><b>수정 계획</b> {n.plan}</p>}</article>)}</div>}
  </aside>
  <section className={`design-panel panel ${mobileTab==='cards'?'mobile-visible':''}`}>
  <div className="panel-heading"><h2><Shapes size={18}/> 게임 설계 카드 <span className="count" aria-label="발견한 카드 수">{displayCards.length}/{CARD_ORDER.length}</span></h2><div className="view-switch"><button className={view==='cards'?'selected':''} onClick={()=>setView('cards')}><Shapes size={14}/>카드</button><button className={view==='code'?'selected':''} disabled={spec.level!==3&&!observed} onClick={()=>setView('code')}><Code2 size={14}/>명세</button></div></div>

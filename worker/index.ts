@@ -1,11 +1,14 @@
 import handler from "vinext/server/fetch-handler";
 import { handlePersonalAnalysis } from "../lib/personal-analysis";
+import { transcribePrompt } from "../lib/transcribe";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
-    if (new URL(request.url).pathname === '/api/analyze') {
+    const path = new URL(request.url).pathname;
+    if (path === '/api/transcribe') return transcribePrompt(request);
+    if (path === '/api/analyze') {
       return handlePersonalAnalysis(request, (env as { OPENAI_MODEL?: string }).OPENAI_MODEL);
     }
     let binding = ctx.props?.CONNECTORS;
