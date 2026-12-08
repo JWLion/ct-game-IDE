@@ -1,0 +1,6 @@
+.personal-key form, .personal-key label { display: grid; gap: .35rem; }
+.personal-key form { gap: .75rem; margin: .75rem 0; }
+.personal-key label { font-weight: 600; }
+.personal-key input { width: 100%; padding: .6rem; border: 1px solid var(--line); border-radius: .5rem; font: inherit; }
+.personal-key button { justify-self: start; }
+.personal-key [role=status]:empty { display: none; }
